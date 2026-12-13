@@ -19,9 +19,12 @@ import {
   GitMerge,
   Info,
   LayoutGrid,
+  Loader2,
   PanelRightOpen,
   Redo2,
+  Scale,
   Sparkles,
+  Square,
   Undo2,
   X,
 } from 'lucide-react';
@@ -36,6 +39,7 @@ interface ResearchCanvasProps {
   onRequestBranch: (parentId: string, kind: 'branch' | 'critique') => void;
   onRequestParallelFork: (parentId: string) => void;
   onRequestSynthesis: (parentIds: string[]) => void;
+  onRequestCompare: (pair: [string, string]) => void;
   onOpenNewRoot: () => void;
 }
 
@@ -47,6 +51,7 @@ function ResearchCanvasInner({
   onRequestBranch,
   onRequestParallelFork,
   onRequestSynthesis,
+  onRequestCompare,
   onOpenNewRoot,
 }: ResearchCanvasProps) {
   const workspace = useResearchStore((s) => s.workspace);
@@ -63,6 +68,8 @@ function ResearchCanvasInner({
   const canRedo = useResearchStore((s) => s.future.length > 0);
   const undo = useResearchStore((s) => s.undo);
   const redo = useResearchStore((s) => s.redo);
+  const autoResearchStatus = useResearchStore((s) => s.autoResearchStatus);
+  const stopAutoResearch = useResearchStore((s) => s.stopAutoResearch);
 
   const { fitView } = useReactFlow();
   const [showTip, setShowTip] = useState(true);
@@ -199,8 +206,8 @@ function ResearchCanvasInner({
             if (selectedNodeIds.length > 0) clearSelection();
           }}
           fitView
-          fitViewOptions={{ padding: 0.22, maxZoom: 0.92 }}
-          minZoom={0.25}
+          fitViewOptions={{ padding: 0.14, maxZoom: 0.95 }}
+          minZoom={0.22}
           maxZoom={1.6}
           proOptions={{ hideAttribution: true }}
         >
@@ -210,6 +217,8 @@ function ResearchCanvasInner({
             position="bottom-right"
             pannable
             zoomable
+            maskColor="rgba(15, 23, 42, 0.55)"
+            style={{ width: 156, height: 104 }}
             nodeColor={(n) => {
               const kind = (n.data as ResearchFlowNode['data'])?.researchNode?.kind;
               if (kind === 'root') return '#6366f1';
@@ -294,13 +303,43 @@ function ResearchCanvasInner({
             )}
           </Panel>
 
-          {/* Floating Multi-Select Synthesis Action Bar */}
+          {/* Top-Center Live Auto-Research Agent HUD */}
+          {autoResearchStatus?.running && (
+            <Panel position="top-center">
+              <div className="flex items-center gap-2.5 rounded-2xl border border-indigo-500/50 bg-[var(--bg-surface)]/95 px-4 py-2 text-xs font-medium text-[var(--text-primary)] shadow-xl backdrop-blur">
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
+                <span>{autoResearchStatus.label}</span>
+                <button
+                  type="button"
+                  onClick={stopAutoResearch}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-500/25 dark:text-rose-300"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" />
+                  Stop
+                </button>
+              </div>
+            </Panel>
+          )}
+
+          {/* Floating Multi-Select Compare & Synthesis Action Bar */}
           {selectedNodeIds.length >= 2 && (
             <Panel position="bottom-center">
               <div className="flex items-center gap-2 rounded-2xl border border-indigo-500/40 bg-[var(--bg-surface)]/95 px-3.5 py-2 shadow-xl backdrop-blur">
                 <span className="text-xs font-medium text-[var(--text-primary)]">
                   {selectedNodeIds.length} branches selected
                 </span>
+                {selectedNodeIds.length === 2 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onRequestCompare([selectedNodeIds[0], selectedNodeIds[1]])
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    Compare Side-by-Side
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onRequestSynthesis(selectedNodeIds)}

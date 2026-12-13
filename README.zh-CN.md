@@ -6,7 +6,13 @@
 [![在线体验](https://img.shields.io/badge/在线体验-GitHub%20Pages-4f46e5)](https://0718lol.github.io/branchlens/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-[在线零门槛体验（免 API Key）](https://0718lol.github.io/branchlens/) · [English](./README.md) · [架构设计文档 RFC](./docs/RFC-001-architecture.md) · [开源发布与面试包装包](./docs/LAUNCH_AND_INTERVIEW_KIT.md)
+[在线零门槛体验（免 API Key）](https://0718lol.github.io/branchlens/?theme=dark) · [English](./README.md) · [架构设计文档 RFC](./docs/RFC-001-architecture.md) · [开源发布与面试包装包](./docs/LAUNCH_AND_INTERVIEW_KIT.md)
+
+<p align="center">
+  <a href="https://0718lol.github.io/branchlens/?theme=dark">
+    <img src="./docs/assets/branchlens-hero.png" alt="BranchLens 本地优先多分支 AI 深度研究画布" width="100%" />
+  </a>
+</p>
 
 ---
 
@@ -14,6 +20,8 @@
 
 传统的线性聊天框并不适合严肃的深度研究（同时对比 4–5 篇论文/技术方案、分叉追问、逐句核验引用来源）：
 
+- **⚡ Auto-Research 多智能体自动长树**：输入一个研究目标，画布自动执行 **Planner 任务拆解 → 3 路并行 Worker 流式探索/质疑 → Synthesizer 自动收敛终稿**，实时生长出带原文溯源的完整研究树。
+- **⚖️ 双分支并排对比 & 证据重叠矩阵**：勾选画布上任意 2 个分支一键开启 **Compare Side-by-Side**，直观对比观点差异、Token 节省率、引用核验率以及 **共同共识来源 vs. 独有盲区证据矩阵**。
 - **DAG 上下文隔离，告别兄弟分支污染**：从画布上任意节点一键分叉（**Branch 探索** / **Critique 质疑反推**），子节点仅继承其祖先链路，彻底隔离无效分支干扰。
 - **双分支并行对比（`Fork ×2`）**：从同一节点同时流式生成「正面深挖 + 反向质疑」两条分支，或在 BYOK/Ollama 模式下同时对比两个不同模型的输出。
 - **多分支收敛合成（Multi-Parent Synthesis）**：勾选画布上任意 2 个及以上节点，点击 **Synthesize Selected** 生成跨分支收敛结论节点。
@@ -66,7 +74,7 @@ npm run dev
 
 ```bash
 npm run typecheck   # 严格 TypeScript 类型检查
-npm test            # 24 个核心引擎单元测试（引用核验、BM25、DAG、Token 审计、PDF/arXiv/网页导入、导出、SSE）
+npm test            # 29 个核心引擎单元测试（Auto-Research、双分支对比、引用核验、BM25、DAG、Token 审计、PDF/arXiv/网页导入、导出、SSE）
 npm run build       # 构建分包生产版本（内置 GitHub Pages 自动部署工作流）
 ```
 

@@ -6,7 +6,13 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-4f46e5)](https://0718lol.github.io/branchlens/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-[Live Interactive Demo (Zero API Key)](https://0718lol.github.io/branchlens/) · [简体中文](./README.zh-CN.md) · [Architecture RFC](./docs/RFC-001-architecture.md) · [Launch & Interview Kit](./docs/LAUNCH_AND_INTERVIEW_KIT.md)
+[Live Interactive Demo (Zero API Key)](https://0718lol.github.io/branchlens/?theme=dark) · [简体中文](./README.zh-CN.md) · [Architecture RFC](./docs/RFC-001-architecture.md) · [Launch & Interview Kit](./docs/LAUNCH_AND_INTERVIEW_KIT.md)
+
+<p align="center">
+  <a href="https://0718lol.github.io/branchlens/?theme=dark">
+    <img src="./docs/assets/branchlens-hero.png" alt="BranchLens Local-First Multi-Branch AI Research IDE" width="100%" />
+  </a>
+</p>
 
 ---
 
@@ -14,6 +20,8 @@
 
 Linear chat boxes break down the moment you compare multiple papers, stress-test competing hypotheses, or audit where an AI claim actually came from:
 
+- **⚡ Auto-Research Multi-Agent DAG Loop** — Enter a research goal and watch **Planner → 3 Parallel Workers → Synthesizer** autonomously decompose, stream 3 isolated angles simultaneously, and converge into a citation-audited recommendation right on the canvas.
+- **⚖️ Side-by-Side Branch Comparison & Evidence Matrix** — Select any 2 branches to inspect side-by-side claims, token savings, grounding scores, and a **Shared Consensus vs. Blind-Spot Citation Matrix**.
 - **DAG Context Isolation (Zero Sibling Pollution)** — Fork any node into parallel **Branch**, **Critique**, or **Fork ×2 Parallel Compare** explorations. Each branch inherits *only* its isolated ancestor lineage in the DAG.
 - **Side-by-Side Parallel Fork (`Fork ×2`)** — Stream a **Supporting Deep Dive** and a **Critical Counter-Analysis** (or two different LLM models!) concurrently side-by-side from the exact same parent context.
 - **Multi-Parent Synthesis** — Check 2+ independent branches and click **Synthesize Selected** to converge findings into a single cross-referenced recommendation node.
@@ -93,7 +101,7 @@ Open `http://localhost:5173` (or try the [live GitHub Pages demo](https://0718lo
 
 ```bash
 npm run typecheck   # Strict TypeScript project references check
-npm test            # 24 Vitest unit tests (Citations, BM25, DAG, Tokens, Importers, Export, SSE)
+npm test            # 29 Vitest unit tests (Auto-Research, Compare, Citations, BM25, DAG, Tokens, Importers, Export, SSE)
 npm run build       # Code-split production bundle ready for GitHub Pages / Vercel
 ```
 

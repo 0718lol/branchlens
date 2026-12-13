@@ -11,6 +11,7 @@ import {
   Settings,
   Sparkles,
   Undo2,
+  Zap,
 } from 'lucide-react';
 import { useResearchStore } from '../store/useResearchStore.ts';
 import { ModalDialog } from './ModalDialog.tsx';
@@ -19,6 +20,7 @@ interface CommandPaletteModalProps {
   open: boolean;
   onClose: () => void;
   onNewRoot: () => void;
+  onAutoResearch: () => void;
   onAddSource: () => void;
   onOpenSettings: () => void;
   onOpenExport: () => void;
@@ -38,6 +40,7 @@ export function CommandPaletteModal({
   open,
   onClose,
   onNewRoot,
+  onAutoResearch,
   onAddSource,
   onOpenSettings,
   onOpenExport,
@@ -64,6 +67,14 @@ export function CommandPaletteModal({
 
   const items = useMemo<PaletteItem[]>(() => {
     const actions: PaletteItem[] = [
+      {
+        id: 'act-auto-research',
+        group: 'Actions',
+        title: 'Auto-Research Multi-Agent DAG Loop',
+        subtitle: 'Planner -> 3 Parallel Workers -> Audited Synthesis',
+        icon: Zap,
+        run: onAutoResearch,
+      },
       {
         id: 'act-new-root',
         group: 'Actions',
@@ -164,6 +175,7 @@ export function CommandPaletteModal({
     workspace,
     workspaces,
     onNewRoot,
+    onAutoResearch,
     onAddSource,
     tidyLayout,
     onOpenExport,

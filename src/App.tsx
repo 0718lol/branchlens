@@ -11,7 +11,9 @@ import {
   Sun,
 } from 'lucide-react';
 import { AddSourceModal } from './components/AddSourceModal.tsx';
+import { AutoResearchModal } from './components/AutoResearchModal.tsx';
 import { CommandPaletteModal } from './components/CommandPaletteModal.tsx';
+import { CompareBranchesModal } from './components/CompareBranchesModal.tsx';
 import { ComposerModal, type ComposerContext } from './components/ComposerModal.tsx';
 import { ExportModal } from './components/ExportModal.tsx';
 import { NodeReaderModal } from './components/NodeReaderModal.tsx';
@@ -45,6 +47,8 @@ export function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [autoResearchOpen, setAutoResearchOpen] = useState(false);
+  const [comparePair, setComparePair] = useState<[string, string] | null>(null);
 
   const anyModalOpen =
     Boolean(composerContext) ||
@@ -53,6 +57,8 @@ export function App() {
     exportOpen ||
     paletteOpen ||
     workspacesOpen ||
+    autoResearchOpen ||
+    Boolean(comparePair) ||
     Boolean(readerNodeId);
 
   useEffect(() => {
@@ -61,11 +67,16 @@ export function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'system') {
-      root.removeAttribute('data-theme');
-    } else {
-      root.setAttribute('data-theme', theme);
-    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const applyResolvedTheme = () => {
+      const resolved = theme === 'system' ? (mq.matches ? 'dark' : 'light') : theme;
+      root.setAttribute('data-theme', resolved);
+    };
+
+    applyResolvedTheme();
+    mq.addEventListener('change', applyResolvedTheme);
+    return () => mq.removeEventListener('change', applyResolvedTheme);
   }, [theme]);
 
   // Global keyboard shortcuts (Cmd+K palette, Cmd+Z / Cmd+Shift+Z undo/redo, N/T/E/Esc)
@@ -254,11 +265,13 @@ export function App() {
           onOpenAddSource={() => setAddSourceOpen(true)}
           onOpenNewRoot={handleOpenNewRoot}
           onOpenWorkspaces={() => setWorkspacesOpen(true)}
+          onOpenAutoResearch={() => setAutoResearchOpen(true)}
         />
         <ResearchCanvas
           onRequestBranch={handleRequestBranch}
           onRequestParallelFork={handleRequestParallelFork}
           onRequestSynthesis={handleRequestSynthesis}
+          onRequestCompare={(pair) => setComparePair(pair)}
           onOpenNewRoot={handleOpenNewRoot}
         />
         <SourceInspector />
@@ -275,6 +288,15 @@ export function App() {
           void createParallelFork(payload);
         }}
       />
+      <AutoResearchModal
+        open={autoResearchOpen}
+        onClose={() => setAutoResearchOpen(false)}
+      />
+      <CompareBranchesModal
+        nodeIds={comparePair}
+        onClose={() => setComparePair(null)}
+        onMergeSelected={(ids) => handleRequestSynthesis(ids)}
+      />
       <AddSourceModal open={addSourceOpen} onClose={() => setAddSourceOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
@@ -283,6 +305,7 @@ export function App() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onNewRoot={handleOpenNewRoot}
+        onAutoResearch={() => setAutoResearchOpen(true)}
         onAddSource={() => setAddSourceOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenExport={() => setExportOpen(true)}

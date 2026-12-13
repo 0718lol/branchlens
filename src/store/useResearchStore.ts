@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { planAutoResearch } from '../core/autoResearch.ts';
 import {
   computeDagLayout,
   getAncestryLineage,
@@ -35,8 +36,16 @@ export interface ToastItem {
   message: string;
 }
 
+export interface AutoResearchStatus {
+  running: boolean;
+  step: 1 | 2 | 3;
+  label: string;
+  goal: string;
+}
+
 const MAX_HISTORY = 30;
 const abortControllers = new Map<string, AbortController>();
+let autoResearchController: AbortController | null = null;
 
 function nextShortCode(sources: SourceDocument[]): string {
   let maxNum = 0;
@@ -51,6 +60,10 @@ function nextShortCode(sources: SourceDocument[]): string {
 
 function loadThemePreference(): ThemePreference {
   try {
+    if (typeof window !== 'undefined') {
+      const param = new URLSearchParams(window.location.search).get('theme');
+      if (param === 'light' || param === 'dark') return param;
+    }
     const saved = localStorage.getItem('branchlens_theme_v1');
     if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
   } catch {
@@ -107,10 +120,11 @@ interface ResearchState {
   past: Workspace[];
   future: Workspace[];
 
-  // UI coordination (Toasts + Node Reader + Camera Focus)
+  // UI coordination (Toasts + Node Reader + Camera Focus + Auto-Research HUD)
   toasts: ToastItem[];
   readerNodeId: string | null;
   focusNodeRequest: { nodeId: string; nonce: number } | null;
+  autoResearchStatus: AutoResearchStatus | null;
 
   hydrate: () => Promise<void>;
   setTheme: (theme: ThemePreference) => void;
@@ -140,6 +154,8 @@ interface ResearchState {
   // DAG & Node Operations
   createBranchNode: (args: CreateBranchArgs) => Promise<string>;
   createParallelFork: (args: CreateParallelForkArgs) => Promise<[string, string]>;
+  runAutoResearch: (goal: string) => Promise<void>;
+  stopAutoResearch: () => void;
   regenerateNode: (
     nodeId: string,
     updates: { title?: string; prompt: string; modelOverride?: string },
@@ -165,6 +181,26 @@ interface ResearchState {
 
 const INITIAL_DEMO = createDemoWorkspace();
 const INITIAL_EVALS = createAgentEvalTemplate();
+
+function buildInitialHighlight(ws: Workspace): ActiveCitationHighlight | null {
+  for (const node of ws.nodes) {
+    const exact = node.citations.find((c) => c.status === 'exact' && c.startOffset >= 0);
+    if (exact) {
+      return {
+        sourceId: exact.sourceId,
+        citationId: exact.id,
+        startOffset: exact.startOffset,
+        endOffset: exact.endOffset,
+        quote: exact.quote,
+        status: exact.status,
+        fromNodeId: node.id,
+      };
+    }
+  }
+  return null;
+}
+
+const INITIAL_HIGHLIGHT = buildInitialHighlight(INITIAL_DEMO);
 
 function syncAndPersist(
   set: (partial: Partial<ResearchState>) => void,
@@ -199,14 +235,15 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
   settings: loadSettingsLocal(),
   theme: loadThemePreference(),
   selectedNodeIds: [],
-  activeSourceId: INITIAL_DEMO.sources[0]?.id ?? null,
-  activeHighlight: null,
+  activeSourceId: INITIAL_HIGHLIGHT?.sourceId ?? INITIAL_DEMO.sources[0]?.id ?? null,
+  activeHighlight: INITIAL_HIGHLIGHT,
   inspectorOpen: true,
   past: [],
   future: [],
   toasts: [],
   readerNodeId: null,
   focusNodeRequest: null,
+  autoResearchStatus: null,
 
   pushToast: (message, tone = 'info') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
@@ -233,12 +270,14 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
     if (saved && saved.workspaces.length > 0) {
       const active =
         saved.workspaces.find((w) => w.id === saved.activeWorkspaceId) ?? saved.workspaces[0];
+      const highlight = buildInitialHighlight(active);
       set({
         workspaces: saved.workspaces,
         activeWorkspaceId: active.id,
         workspace: active,
         hydrated: true,
-        activeSourceId: active.sources[0]?.id ?? null,
+        activeSourceId: highlight?.sourceId ?? active.sources[0]?.id ?? null,
+        activeHighlight: highlight,
         past: [],
         future: [],
       });
@@ -611,6 +650,123 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
     const [leftId, rightId] = await Promise.all([leftPromise, rightPromise]);
     set({ selectedNodeIds: [leftId, rightId] });
     return [leftId, rightId];
+  },
+
+  stopAutoResearch: () => {
+    if (autoResearchController) {
+      autoResearchController.abort();
+      autoResearchController = null;
+    }
+    for (const controller of abortControllers.values()) {
+      controller.abort();
+    }
+    abortControllers.clear();
+    set({ autoResearchStatus: null });
+    get().pushToast('Auto-Research pipeline stopped', 'info');
+  },
+
+  runAutoResearch: async (goal) => {
+    const cleanGoal = goal.trim();
+    if (!cleanGoal) return;
+
+    if (autoResearchController) {
+      autoResearchController.abort();
+    }
+    const controller = new AbortController();
+    autoResearchController = controller;
+
+    try {
+      // Stage 1: Planner decomposes goal into 3 parallel angles
+      set({
+        autoResearchStatus: {
+          running: true,
+          step: 1,
+          label: 'Stage 1/3 · Planning 3 parallel research angles...',
+          goal: cleanGoal,
+        },
+      });
+
+      const plan = await planAutoResearch(
+        cleanGoal,
+        get().workspace.sources,
+        get().settings,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+
+      // Spawn Root Inquiry
+      const rootId = await get().createBranchNode({
+        parentIds: [],
+        kind: 'root',
+        title: plan.rootTitle,
+        prompt: cleanGoal,
+      });
+      if (controller.signal.aborted) return;
+      get().requestFocusNode(rootId);
+
+      // Stage 2: 3 Parallel Workers stream simultaneously under the root
+      set({
+        autoResearchStatus: {
+          running: true,
+          step: 2,
+          label: `Stage 2/3 · Exploring ${plan.branches.length} branches in parallel...`,
+          goal: cleanGoal,
+        },
+      });
+
+      const workerPromises = plan.branches.map((branch) =>
+        get().createBranchNode({
+          parentIds: [rootId],
+          kind: branch.kind,
+          title: branch.title,
+          prompt: branch.prompt,
+        }),
+      );
+      const workerIds = await Promise.all(workerPromises);
+      if (controller.signal.aborted) return;
+
+      // Tidy layout so the 3 parallel workers fan out symmetrically before synthesis
+      get().tidyLayout();
+
+      // Stage 3: Synthesizer merges all 3 parallel workers into a convergence node
+      set({
+        autoResearchStatus: {
+          running: true,
+          step: 3,
+          label: 'Stage 3/3 · Synthesizing cross-branch findings & auditing citations...',
+          goal: cleanGoal,
+        },
+      });
+
+      const synthId = await get().createBranchNode({
+        parentIds: workerIds,
+        kind: 'synthesis',
+        title: plan.synthesisTitle,
+        prompt: plan.synthesisPrompt,
+      });
+      if (controller.signal.aborted) return;
+
+      get().tidyLayout();
+      get().requestFocusNode(synthId);
+      set({ autoResearchStatus: null });
+      get().pushToast(
+        `Auto-Research complete: ${workerIds.length + 2} nodes grounded & synthesized`,
+        'success',
+      );
+    } catch (err) {
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      set({ autoResearchStatus: null });
+      if (!isAbort) {
+        get().pushToast(
+          err instanceof Error ? err.message : 'Auto-Research encountered an error',
+          'error',
+        );
+      }
+    } finally {
+      if (autoResearchController === controller) {
+        autoResearchController = null;
+      }
+    }
   },
 
   regenerateNode: async (nodeId, { title, prompt, modelOverride }) => {

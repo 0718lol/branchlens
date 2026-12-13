@@ -176,7 +176,7 @@ export const ResearchNodeCard = memo(function ResearchNodeCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span
-              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${style.badgeBg}`}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${style.badgeBg}`}
             >
               <KindIcon className="h-3 w-3" />
               {style.label}
@@ -184,12 +184,12 @@ export const ResearchNodeCard = memo(function ResearchNodeCard({
             {savings && savings.savedPercent > 0 && (
               <span
                 title={`DAG isolation saved ${savings.savedPercent}% context tokens (${savings.excludedNodes.length} sibling branches excluded)`}
-                className="rounded-md bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                className="shrink-0 whitespace-nowrap rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-300"
               >
                 -{savings.savedPercent}% ctx
               </span>
             )}
-            <span className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
+            <span className="min-w-0 truncate font-mono text-[10px] text-[var(--text-secondary)]">
               {researchNode.model}
             </span>
           </div>

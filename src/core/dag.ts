@@ -1,8 +1,8 @@
 import type { ResearchNode } from './types.ts';
 
 export const NODE_WIDTH = 360;
-export const NODE_GAP_X = 76;
-export const NODE_GAP_Y = 300;
+export const NODE_GAP_X = 96;
+export const NODE_GAP_Y = 500;
 
 /**
  * Returns the isolated ancestor lineage for a node (or set of parent nodes)

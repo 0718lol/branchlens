@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- MANDATORY: Declare support for both light and dark themes -->
     <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        try {
+          const param = new URLSearchParams(location.search).get('theme');
+          const saved = localStorage.getItem('branchlens_theme_v1');
+          const pref = param === 'dark' || param === 'light' ? param : saved;
+          const resolved =
+            pref === 'dark' || pref === 'light'
+              ? pref
+              : matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light';
+          document.documentElement.setAttribute('data-theme', resolved);
+        } catch {}
+      })();
+    </script>
     <title>BranchLens — Local-First Multi-Branch AI Research Canvas</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 8v16M9 16c6 0 6-6 14-6M9 16c6 0 6 6 14 6' stroke='white' stroke-width='2.6' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='9' cy='8' r='2.5' fill='white'/%3E%3Ccircle cx='23' cy='10' r='2.5' fill='%23a5f3fc'/%3E%3Ccircle cx='23' cy='22' r='2.5' fill='%23fde68a'/%3E%3C/svg%3E" />
   </head>

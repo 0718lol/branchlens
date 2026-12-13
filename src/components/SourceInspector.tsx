@@ -40,7 +40,7 @@ export function SourceInspector() {
 
   useEffect(() => {
     if (activeHighlight && markRef.current) {
-      markRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      markRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [activeHighlight]);
 
