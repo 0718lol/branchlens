@@ -253,11 +253,132 @@ Click any citation pill here to see the exact span highlighted live in the Sourc
 
   return {
     id: 'ws-demo-2026',
-    name: 'Long-Context vs. RAG vs. Branched Memory (2026 Study)',
+    name: 'Long-Context vs. RAG vs. Branched Memory (2026)',
     description:
-      'Interactive demo workspace demonstrating DAG context isolation, deterministic verbatim citation provenance, and local-first research synthesis.',
+      'Interactive workspace comparing KV-cache economics, hybrid retrieval verification, and DAG context isolation.',
     sources: DEMO_SOURCES,
     nodes: laidOutNodes,
     updatedAt: '2026-12-10T09:15:00.000Z',
+  };
+}
+
+export function createAgentEvalTemplate(): Workspace {
+  const sources: SourceDocument[] = [
+    {
+      id: 'src-eval-1',
+      shortCode: 'S1',
+      title: 'Deterministic Trajectory Evals for Tool-Using Agents',
+      author: 'Zhang & Alvarez · Applied Evals Lab (2026)',
+      url: 'https://arxiv.org/abs/2601.00412',
+      tags: ['Evals', 'Agents', 'Pass@k'],
+      addedAt: '2026-12-11T08:00:00.000Z',
+      content: `Evaluating multi-step tool-calling agents solely on final text output hides catastrophic intermediate failures. In our audit of 3,400 production runs, 29% of "passing" final answers triggered redundant or destructive tool loops before recovering.
+
+Reporting pass^k (reliability across k consecutive trials) instead of pass@k exposed a sharp reliability cliff: models scoring 84% on pass@1 dropped to 41% on pass^5 under realistic API jitter and partial schema changes.
+
+Deterministic state-assertion graders (checking final database rows, git diffs, or JSON schema invariants) achieved 0.99 inter-run reproducibility at 120x lower cost than LLM-as-a-judge rubrics.`,
+    },
+    {
+      id: 'src-eval-2',
+      shortCode: 'S2',
+      title: 'Prompt Regression & Sandboxed Replay Harness Design',
+      author: 'Okafor · Production AI Reliability Notes (2026)',
+      tags: ['Regression', 'Sandbox', 'CI/CD'],
+      addedAt: '2026-12-11T08:05:00.000Z',
+      content: `Unversioned prompt edits are the number-one cause of silent quality regressions in AI applications. Gating every pull request on a curated 60-case golden dataset with recorded tool stubs keeps CI evaluation runs under 90 seconds.
+
+Time-travel step replay—freezing steps 1 through N-1 and re-executing only step N with an updated system prompt—reduces iteration latency by 4.8x and cuts debugging token burn by 71%.`,
+    },
+  ];
+
+  const rawNodes: Omit<ResearchNode, 'position'>[] = [
+    {
+      id: 'eval-root',
+      kind: 'root',
+      title: 'Designing a Reliable AI Agent Evaluation Pipeline',
+      prompt: 'How should an engineering team grade multi-step tool agents in CI without flaky or expensive LLM judges?',
+      answer: `Production agent reliability requires grading **execution trajectories and end-state invariants**, not just final prose:
+
+- **Avoid single-shot pass@1 illusions:** Measure \`pass^k\` consistency—models at 84% pass@1 fell to **41% on pass^5** under realistic jitter **[S1]**.
+- **Prefer deterministic graders:** Checking final state invariants delivers **0.99 reproducibility at 120x lower cost** than LLM judges **[S1]**.
+- **Fast PR gating:** A 60-case golden suite with recorded tool stubs runs in **under 90 seconds** in CI **[S2]**.`,
+      parentIds: [],
+      model: 'gpt-4.1-mini · verified',
+      status: 'idle',
+      createdAt: '2026-12-11T08:10:00.000Z',
+      citations: verifyCitations(
+        [
+          {
+            sourceId: 'src-eval-1',
+            claim: 'pass^5 drops from 84% to 41% under jitter',
+            quote:
+              'models scoring 84% on pass@1 dropped to 41% on pass^5 under realistic API jitter and partial schema changes.',
+          },
+          {
+            sourceId: 'src-eval-2',
+            claim: '60-case golden dataset runs under 90 seconds in CI',
+            quote:
+              'Gating every pull request on a curated 60-case golden dataset with recorded tool stubs keeps CI evaluation runs under 90 seconds.',
+          },
+        ],
+        sources,
+        'eval-root',
+      ),
+    },
+    {
+      id: 'eval-branch-replay',
+      kind: 'branch',
+      title: 'Step-Level Replay & Debugging Economics',
+      prompt: 'How do teams iterate rapidly when step 6 of a 10-step agent trace fails?',
+      answer: `Re-running entire multi-step trajectories from scratch burns tokens and wastes engineer time:
+
+- **Time-travel step replay** freezes steps \`1..N-1\` and re-executes only step \`N\`, cutting iteration latency by **4.8x** and token burn by **71%** **[S2]**.
+- **Hidden loop detection:** Auditing full trajectories catches the **29%** of passing runs that silently executed redundant or destructive tool loops **[S1]**.`,
+      parentIds: ['eval-root'],
+      model: 'claude-3.7-sonnet · verified',
+      status: 'idle',
+      createdAt: '2026-12-11T08:14:00.000Z',
+      citations: verifyCitations(
+        [
+          {
+            sourceId: 'src-eval-2',
+            claim: 'Step replay cuts latency 4.8x and token burn 71%',
+            quote:
+              'Time-travel step replay—freezing steps 1 through N-1 and re-executing only step N with an updated system prompt—reduces iteration latency by 4.8x and cuts debugging token burn by 71%.',
+          },
+          {
+            sourceId: 'src-eval-1',
+            claim: '29% of passing answers hid redundant/destructive tool loops',
+            quote:
+              '29% of "passing" final answers triggered redundant or destructive tool loops before recovering.',
+          },
+        ],
+        sources,
+        'eval-replay',
+      ),
+    },
+  ];
+
+  const laidOut = computeDagLayout(rawNodes.map((n) => ({ ...n, position: { x: 0, y: 0 } })));
+
+  return {
+    id: 'ws-agent-evals',
+    name: 'AI Agent Evaluation & CI Harness Study',
+    description:
+      'Starter workspace exploring pass^k reliability, deterministic graders, and step-level replay harnesses.',
+    sources,
+    nodes: laidOut,
+    updatedAt: '2026-12-11T08:15:00.000Z',
+  };
+}
+
+export function createBlankWorkspace(name = 'Untitled Research Canvas'): Workspace {
+  return {
+    id: `ws-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    name,
+    description: 'Local-first research workspace. Add PDFs, arXiv papers, web articles, or notes to begin.',
+    sources: [],
+    nodes: [],
+    updatedAt: new Date().toISOString(),
   };
 }

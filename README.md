@@ -18,7 +18,11 @@ Linear chat boxes break down the moment you compare multiple papers, stress-test
 - **Side-by-Side Parallel Fork (`Fork ×2`)** — Stream a **Supporting Deep Dive** and a **Critical Counter-Analysis** (or two different LLM models!) concurrently side-by-side from the exact same parent context.
 - **Multi-Parent Synthesis** — Check 2+ independent branches and click **Synthesize Selected** to converge findings into a single cross-referenced recommendation node.
 - **Deterministic 3-Tier Citation Provenance** — Every citation pill (`[S1 · Exact]`, `[S2 · Fuzzy]`, `[S3 · Unverified]`) is verified locally in your browser with exact character offsets. Click any pill to jump directly to the pulsing highlighted quote in the **Source Inspector**—hallucinated quotes are flagged immediately.
-- **In-Browser PDF + arXiv Importer** — Drop local `.pdf` / `.md` / `.txt` files (parsed 100% client-side via lazy-loaded `pdfjs-dist`) or fetch any arXiv paper by ID/URL (`2408.03314`).
+- **Multi-Workspace Library & Templates** — Manage multiple independent research canvases in IndexedDB (create blank canvases, rename, duplicate, switch between starter studies).
+- **Full Node Reader, In-Place Re-Prompt & DAG Token Audit** — Double-click any card to read/edit full notes, regenerate with a refined prompt or different model, and audit exact **tokens saved vs. linear chat** (`-XX% ctx · N sibling branches excluded`).
+- **Select-to-Branch from Source Text** — Highlight any passage in a loaded PDF, arXiv paper, or web article with your mouse and spawn a new branch anchored to that exact verbatim quote.
+- **Interactive DAG Editing + Undo/Redo + `⌘K` Command Palette** — Drag handles between nodes to wire custom synthesis edges (with automatic cycle detection), undo/redo (`⌘Z` / `⌘⇧Z`), and jump smoothly across nodes, sources, and workspaces via `⌘K`.
+- **In-Browser PDF + arXiv + Web Article Importer** — Drop local `.pdf` / `.md` / `.txt` files (parsed 100% client-side via lazy-loaded `pdfjs-dist`), fetch arXiv papers (`2408.03314`), or import public web articles via URL.
 - **Zero-Backend, Local-First Privacy** — Try immediately with **zero API key** via the built-in bilingual (EN/CJK) BM25 engine, or connect directly from your browser to **local Ollama** (`http://localhost:11434/v1`), OpenAI, DeepSeek, or OpenRouter. Everything persists locally in **IndexedDB**.
 - **One-Click Audited Markdown Export** — Export the entire canvas (or an isolated branch lineage) as a structured Markdown report with inline footnotes `[^1]` and a provenance verification audit table, plus portable `.branchlens.json` snapshots.
 
@@ -68,6 +72,8 @@ Open `http://localhost:5173` (or try the [live GitHub Pages demo](https://0718lo
 
 | Key | Action |
 | :--- | :--- |
+| `⌘K` / `Ctrl+K` | Open Command Palette (jump to any node, source, workspace, or command) |
+| `⌘Z` / `⌘⇧Z` | Undo / Redo canvas changes |
 | `N` | New Root Research Inquiry |
 | `T` | Tidy DAG Auto-Layout |
 | `E` | Open Markdown Report & JSON Export |
@@ -87,7 +93,7 @@ Open `http://localhost:5173` (or try the [live GitHub Pages demo](https://0718lo
 
 ```bash
 npm run typecheck   # Strict TypeScript project references check
-npm test            # 21 Vitest unit tests (Citations, BM25, DAG, Importers, Export, SSE)
+npm test            # 24 Vitest unit tests (Citations, BM25, DAG, Tokens, Importers, Export, SSE)
 npm run build       # Code-split production bundle ready for GitHub Pages / Vercel
 ```
 

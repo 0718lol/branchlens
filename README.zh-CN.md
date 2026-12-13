@@ -18,7 +18,11 @@
 - **双分支并行对比（`Fork ×2`）**：从同一节点同时流式生成「正面深挖 + 反向质疑」两条分支，或在 BYOK/Ollama 模式下同时对比两个不同模型的输出。
 - **多分支收敛合成（Multi-Parent Synthesis）**：勾选画布上任意 2 个及以上节点，点击 **Synthesize Selected** 生成跨分支收敛结论节点。
 - **确定性三层原文溯源校验**：所有 AI 结论附带本地校验的引用胶囊（`Exact` / `Fuzzy` / `Unverified`），点击即可在右侧 **Source Provenance 面板**自动滚动并高亮原文精确字符区间，幻觉引用直观标红预警。
-- **纯前端 PDF 解析 + arXiv 论文一键抓取**：直接拖入本地 `.pdf` / `.md` / `.txt`（通过按需加载的 `pdfjs-dist` 在浏览器本地提取），或输入 arXiv ID/链接（如 `2408.03314`）一键载入摘要与元数据。
+- **多工作区管理 & 模板库**：本地 `IndexedDB` 独立存储多个研究画布，支持新建空白画布、重命名、复制、一键切换不同研究课题。
+- **节点全屏阅读器、原地重跑与 Token 节省审计**：双击任意节点展开完整阅读/手动编辑笔记、修改 Prompt 或切换模型原地重生成，并实时量化展示 **相比线性聊天节省的 Token 百分比与被隔离的兄弟分支数**。
+- **原文划词直接分叉（Select-to-Branch）**：在右侧源码面板中用鼠标划选任意句子，即可直接生成锚定该逐字片段的新分叉或质疑节点。
+- **交互式连线 + 撤销重做 + `⌘K` 命令面板**：支持拖拽节点端口建立自定义多父节点连线（内置 DAG 环检测保护）、`⌘Z` / `⌘⇧Z` 撤销重做、`⌘K` 全局搜索并平滑聚焦定位到画布任意节点。
+- **纯前端 PDF + arXiv + 网页文章直导**：本地 `.pdf` / `.md` / `.txt` 浏览器内解析（按需加载 `pdfjs-dist`），支持输入 arXiv ID 或任意公开文章 URL 一键抓取正文。
 - **零后端、本地优先、开箱即用**：
   - **免 API Key 即可体验**：内置浏览器端中英文 BM25 检索与流式合成引擎；
   - **支持本地 Ollama 与 BYOK**：一键切换直连本地 Ollama（`http://localhost:11434/v1`）或 OpenAI / DeepSeek / OpenRouter，密钥仅保存在浏览器 `localStorage`，画布自动持久化于 `IndexedDB`。
@@ -41,6 +45,8 @@ npm run dev
 
 | 快捷键 | 功能 |
 | :--- | :--- |
+| `⌘K` / `Ctrl+K` | 打开全局命令面板（秒跳任意节点、源码、工作区或操作） |
+| `⌘Z` / `⌘⇧Z` | 撤销 / 重做画布操作 |
 | `N` | 新建根研究问题（New Root Inquiry） |
 | `T` | 一键整理 DAG 自动布局（Tidy Layout） |
 | `E` | 打开 Markdown 报告与 JSON 快照导出 |
@@ -60,7 +66,7 @@ npm run dev
 
 ```bash
 npm run typecheck   # 严格 TypeScript 类型检查
-npm test            # 21 个核心引擎单元测试（引用核验、BM25、DAG、PDF/arXiv 导入、导出、SSE）
+npm test            # 24 个核心引擎单元测试（引用核验、BM25、DAG、Token 审计、PDF/arXiv/网页导入、导出、SSE）
 npm run build       # 构建分包生产版本（内置 GitHub Pages 自动部署工作流）
 ```
 

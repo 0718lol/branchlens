@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { extractArxivId, parseArxivAtomXml } from './importers.ts';
+import {
+  extractArxivId,
+  normalizeWebUrl,
+  parseArxivAtomXml,
+  parseReaderMarkdown,
+} from './importers.ts';
 
 describe('arXiv & Document Importers', () => {
   it('extracts arXiv IDs from raw IDs, abs URLs, and pdf URLs', () => {
@@ -36,5 +41,16 @@ describe('arXiv & Document Importers', () => {
     expect(() => parseArxivAtomXml('<feed></feed>', '9999.99999')).toThrow(
       /No arXiv entry found/,
     );
+  });
+
+  it('normalizes web URLs and parses Reader Markdown cleanly', () => {
+    expect(normalizeWebUrl('example.com/post')).toBe('https://example.com/post');
+    expect(() => normalizeWebUrl('ftp://example.com')).toThrow(/Only http/);
+
+    const sample = `Title: Building Effective Agents\nURL Source: https://anthropic.com/research/agents\n\nMarkdown Content:\nSimple composable patterns often outperform complex agent frameworks in production systems.`;
+    const parsed = parseReaderMarkdown(sample, 'https://anthropic.com/research/agents');
+    expect(parsed.title).toBe('Building Effective Agents');
+    expect(parsed.author).toBe('anthropic.com');
+    expect(parsed.content).toContain('Simple composable patterns');
   });
 });

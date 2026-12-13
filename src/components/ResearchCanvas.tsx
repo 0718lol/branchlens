@@ -7,12 +7,24 @@ import {
   MiniMap,
   Panel,
   ReactFlow,
+  ReactFlowProvider,
   useEdgesState,
   useNodesState,
+  useReactFlow,
+  type Connection,
   type Edge,
   type NodeChange,
 } from '@xyflow/react';
-import { GitMerge, Info, LayoutGrid, PanelRightOpen, Sparkles, X } from 'lucide-react';
+import {
+  GitMerge,
+  Info,
+  LayoutGrid,
+  PanelRightOpen,
+  Redo2,
+  Sparkles,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { getAncestryLineage } from '../core/dag.ts';
 import { useResearchStore } from '../store/useResearchStore.ts';
 import {
@@ -31,7 +43,7 @@ const nodeTypes = {
   research: ResearchNodeCard,
 };
 
-export function ResearchCanvas({
+function ResearchCanvasInner({
   onRequestBranch,
   onRequestParallelFork,
   onRequestSynthesis,
@@ -41,11 +53,33 @@ export function ResearchCanvas({
   const selectedNodeIds = useResearchStore((s) => s.selectedNodeIds);
   const clearSelection = useResearchStore((s) => s.clearSelection);
   const updateNodePosition = useResearchStore((s) => s.updateNodePosition);
+  const connectNodes = useResearchStore((s) => s.connectNodes);
   const tidyLayout = useResearchStore((s) => s.tidyLayout);
   const inspectorOpen = useResearchStore((s) => s.inspectorOpen);
   const activeSourceId = useResearchStore((s) => s.activeSourceId);
   const inspectSource = useResearchStore((s) => s.inspectSource);
+  const focusNodeRequest = useResearchStore((s) => s.focusNodeRequest);
+  const canUndo = useResearchStore((s) => s.past.length > 0);
+  const canRedo = useResearchStore((s) => s.future.length > 0);
+  const undo = useResearchStore((s) => s.undo);
+  const redo = useResearchStore((s) => s.redo);
+
+  const { fitView } = useReactFlow();
   const [showTip, setShowTip] = useState(true);
+
+  // Smooth camera jump when triggered by Cmd+K Command Palette or Source Inspector backlinks
+  useEffect(() => {
+    if (!focusNodeRequest) return;
+    const timer = setTimeout(() => {
+      void fitView({
+        nodes: [{ id: focusNodeRequest.nodeId }],
+        duration: 420,
+        padding: 0.45,
+        maxZoom: 1.05,
+      });
+    }, 40);
+    return () => clearTimeout(timer);
+  }, [focusNodeRequest, fitView]);
 
   const activeLineageIds = useMemo(() => {
     if (selectedNodeIds.length === 0) return new Set<string>();
@@ -117,6 +151,15 @@ export function ResearchCanvas({
     [onNodesChange],
   );
 
+  const handleConnect = useCallback(
+    (connection: Connection) => {
+      if (connection.source && connection.target) {
+        connectNodes(connection.source, connection.target);
+      }
+    },
+    [connectNodes],
+  );
+
   return (
     <div className="relative h-full flex-1 bg-[var(--bg-canvas)]">
       {workspace.nodes.length === 0 ? (
@@ -127,7 +170,7 @@ export function ResearchCanvas({
               Your Research Canvas Is Ready
             </h2>
             <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
-              Start a root inquiry, spawn parallel branches without sibling context pollution, and verify every claim against verbatim quotes.
+              Import a PDF, arXiv paper, or web article on the left, then start a root inquiry or highlight any quote to branch.
             </p>
             <button
               type="button"
@@ -145,6 +188,7 @@ export function ResearchCanvas({
           edges={edges}
           nodeTypes={nodeTypes}
           onNodesChange={handleNodesChange}
+          onConnect={handleConnect}
           onNodeDragStop={(_event, node) => {
             updateNodePosition(node.id, {
               x: Math.round(node.position.x),
@@ -181,15 +225,11 @@ export function ResearchCanvas({
               <div className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 px-3 py-1.5 text-[11px] text-[var(--text-secondary)] shadow-sm backdrop-blur">
                 <Info className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
                 <span>
-                  Click any{' '}
-                  <strong className="font-mono text-emerald-600 dark:text-emerald-400">
-                    [S1 · Exact]
-                  </strong>{' '}
-                  badge to verify verbatim quotes · Check 2+ cards to synthesize ·{' '}
+                  Double-click any card for full reader &amp; token audit · Drag handles to link branches ·{' '}
                   <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono text-[10px]">
-                    T
+                    ⌘K
                   </kbd>{' '}
-                  tidy
+                  palette
                 </span>
                 <button
                   type="button"
@@ -204,7 +244,30 @@ export function ResearchCanvas({
           )}
 
           {/* Top-Right Canvas Controls */}
-          <Panel position="top-right" className="flex items-center gap-2">
+          <Panel position="top-right" className="flex items-center gap-1.5">
+            <div className="inline-flex overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 shadow-sm backdrop-blur">
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={undo}
+                title="Undo (Cmd+Z)"
+                aria-label="Undo"
+                className="p-1.5 text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-elevated)] disabled:opacity-35"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={redo}
+                title="Redo (Cmd+Shift+Z)"
+                aria-label="Redo"
+                className="border-l border-[var(--border-subtle)] p-1.5 text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-elevated)] disabled:opacity-35"
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={tidyLayout}
@@ -260,5 +323,13 @@ export function ResearchCanvas({
         </ReactFlow>
       )}
     </div>
+  );
+}
+
+export function ResearchCanvas(props: ResearchCanvasProps) {
+  return (
+    <ReactFlowProvider>
+      <ResearchCanvasInner {...props} />
+    </ReactFlowProvider>
   );
 }

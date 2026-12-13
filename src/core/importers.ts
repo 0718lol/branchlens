@@ -114,6 +114,77 @@ export async function fetchArxivSource(idOrUrl: string): Promise<ImportedSourceP
 }
 
 /**
+ * Validates and normalizes an http/https article URL.
+ */
+export function normalizeWebUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error('Please enter a webpage URL.');
+  }
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+  const withScheme = hasScheme ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withScheme);
+  } catch {
+    throw new Error('Invalid URL format. Example: https://lilianweng.github.io/posts/...');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only http:// and https:// URLs are supported.');
+  }
+  return parsed.toString();
+}
+
+/**
+ * Parses Jina Reader Markdown response into a clean ImportedSourcePayload.
+ */
+export function parseReaderMarkdown(
+  markdown: string,
+  sourceUrl: string,
+): ImportedSourcePayload {
+  const titleMatch = markdown.match(/^Title:\s*(.+)$/m);
+  const contentSplit = markdown.split(/Markdown Content:\s*/i);
+  const body = (contentSplit.length > 1 ? contentSplit[1] : markdown).trim();
+
+  if (body.length < 40) {
+    throw new Error('Fetched page returned too little readable text.');
+  }
+
+  let hostname = 'Web Source';
+  try {
+    hostname = new URL(sourceUrl).hostname.replace(/^www\./, '');
+  } catch {
+    // ignore
+  }
+
+  const headingFallback = body.match(/^#\s+(.+)$/m)?.[1]?.trim();
+  const title = titleMatch?.[1]?.trim() || headingFallback || hostname;
+
+  return {
+    title: title.slice(0, 140),
+    author: hostname,
+    url: sourceUrl,
+    tags: ['Web', hostname.split('.')[0] || 'Article'],
+    content: body.slice(0, 100000),
+  };
+}
+
+/**
+ * Fetches readable article text from any public webpage using Jina Reader (CORS-enabled).
+ */
+export async function fetchWebArticleSource(rawUrl: string): Promise<ImportedSourcePayload> {
+  const url = normalizeWebUrl(rawUrl);
+  const response = await fetch(`https://r.jina.ai/${url}`, {
+    headers: { Accept: 'text/plain' },
+  });
+  if (!response.ok) {
+    throw new Error(`Web importer returned HTTP ${response.status}. Try pasting the text directly.`);
+  }
+  const markdown = await response.text();
+  return parseReaderMarkdown(markdown, url);
+}
+
+/**
  * Extracts text from a local PDF file 100% client-side using pdfjs-dist (lazy-loaded).
  * Caps extraction at `maxPages` (default 35) to keep browser memory responsive.
  */

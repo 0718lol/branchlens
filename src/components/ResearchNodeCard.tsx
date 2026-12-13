@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
   AlertTriangle,
@@ -6,12 +6,14 @@ import {
   GitBranch,
   Layers,
   Loader2,
+  Maximize2,
   ShieldAlert,
   Sparkles,
   Split,
   Square,
   Trash2,
 } from 'lucide-react';
+import { computeContextSavings } from '../core/tokens.ts';
 import type { Citation, NodeKind, ResearchNode } from '../core/types.ts';
 import { useResearchStore } from '../store/useResearchStore.ts';
 import { SafeMarkdownText } from './SafeMarkdownText.tsx';
@@ -130,7 +132,17 @@ export const ResearchNodeCard = memo(function ResearchNodeCard({
   const toggleNodeSelection = useResearchStore((s) => s.toggleNodeSelection);
   const cancelGeneration = useResearchStore((s) => s.cancelGeneration);
   const deleteNode = useResearchStore((s) => s.deleteNode);
+  const openNodeReader = useResearchStore((s) => s.openNodeReader);
+  const allNodes = useResearchStore((s) => s.workspace.nodes);
   const activeCitationId = useResearchStore((s) => s.activeHighlight?.citationId);
+
+  const savings = useMemo(
+    () =>
+      researchNode.parentIds.length > 0
+        ? computeContextSavings(researchNode.id, allNodes)
+        : null,
+    [researchNode.id, researchNode.parentIds.length, allNodes],
+  );
 
   const style = KIND_STYLES[researchNode.kind];
   const KindIcon = style.icon;
@@ -139,6 +151,10 @@ export const ResearchNodeCard = memo(function ResearchNodeCard({
     <div
       onClick={(e) => {
         toggleNodeSelection(researchNode.id, e.metaKey || e.ctrlKey || e.shiftKey);
+      }}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        openNodeReader(researchNode.id);
       }}
       className={`group relative w-[360px] overflow-hidden rounded-2xl border bg-[var(--bg-surface)] shadow-md transition-shadow ${
         isSelectedForMerge
@@ -165,6 +181,14 @@ export const ResearchNodeCard = memo(function ResearchNodeCard({
               <KindIcon className="h-3 w-3" />
               {style.label}
             </span>
+            {savings && savings.savedPercent > 0 && (
+              <span
+                title={`DAG isolation saved ${savings.savedPercent}% context tokens (${savings.excludedNodes.length} sibling branches excluded)`}
+                className="rounded-md bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+              >
+                -{savings.savedPercent}% ctx
+              </span>
+            )}
             <span className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
               {researchNode.model}
             </span>
@@ -174,20 +198,30 @@ export const ResearchNodeCard = memo(function ResearchNodeCard({
           </h3>
         </div>
 
-        {/* Multi-select checkbox for Synthesis */}
-        <label
-          title="Select node (hold Shift/Cmd or check box to synthesize multiple branches)"
-          onClick={(e) => e.stopPropagation()}
-          className="nodrag nopan mt-0.5 flex cursor-pointer items-center"
-        >
-          <input
-            type="checkbox"
-            checked={isSelectedForMerge}
-            onChange={() => toggleNodeSelection(researchNode.id, true)}
-            aria-label={`Select ${researchNode.title} for synthesis`}
-            className="h-3.5 w-3.5 rounded border-[var(--border-subtle)]"
-          />
-        </label>
+        {/* Expand Reader + Multi-select checkbox */}
+        <div className="nodrag nopan mt-0.5 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            title="Expand full reader, edit/regenerate, & inspect DAG token audit (or double-click card)"
+            aria-label={`Inspect ${researchNode.title}`}
+            onClick={() => openNodeReader(researchNode.id)}
+            className="rounded-md p-1 text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-elevated)] hover:text-indigo-500"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+          <label
+            title="Select node (hold Shift/Cmd or check box to synthesize multiple branches)"
+            className="flex cursor-pointer items-center"
+          >
+            <input
+              type="checkbox"
+              checked={isSelectedForMerge}
+              onChange={() => toggleNodeSelection(researchNode.id, true)}
+              aria-label={`Select ${researchNode.title} for synthesis`}
+              className="h-3.5 w-3.5 rounded border-[var(--border-subtle)]"
+            />
+          </label>
+        </div>
       </div>
 
       {/* Prompt Banner */}

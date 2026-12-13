@@ -3,9 +3,16 @@ import type { LLMSettings, Workspace } from './types.ts';
 const DB_NAME = 'branchlens_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'workspaces';
-const ACTIVE_KEY = 'active_workspace';
-const LS_FALLBACK_KEY = 'branchlens_workspace_v1';
+const LEGACY_ACTIVE_KEY = 'active_workspace';
+const LIBRARY_KEY = 'workspace_library_v2';
+const LS_FALLBACK_KEY = 'branchlens_library_v2';
+const LS_LEGACY_KEY = 'branchlens_workspace_v1';
 const SETTINGS_KEY = 'branchlens_llm_settings_v1';
+
+export interface WorkspaceLibrary {
+  activeWorkspaceId: string;
+  workspaces: Workspace[];
+}
 
 export const DEFAULT_LLM_SETTINGS: LLMSettings = {
   mode: 'demo',
@@ -33,47 +40,74 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveWorkspaceLocal(workspace: Workspace): Promise<void> {
+export async function saveLibraryLocal(library: WorkspaceLibrary): Promise<void> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(workspace, ACTIVE_KEY);
+      tx.objectStore(STORE_NAME).put(library, LIBRARY_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
     db.close();
   } catch {
     try {
-      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(workspace));
+      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(library));
     } catch {
       // Ignore storage quota errors in restricted sandboxes
     }
   }
 }
 
-export async function loadWorkspaceLocal(): Promise<Workspace | null> {
+export async function loadLibraryLocal(): Promise<WorkspaceLibrary | null> {
   try {
     const db = await openDb();
-    const loaded = await new Promise<Workspace | null>((resolve, reject) => {
+    const lib = await new Promise<WorkspaceLibrary | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(ACTIVE_KEY);
+      const req = tx.objectStore(STORE_NAME).get(LIBRARY_KEY);
+      req.onsuccess = () => resolve((req.result as WorkspaceLibrary | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+
+    if (lib && Array.isArray(lib.workspaces) && lib.workspaces.length > 0) {
+      db.close();
+      return lib;
+    }
+
+    // Seamless migration from v1 single-workspace storage
+    const legacy = await new Promise<Workspace | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(LEGACY_ACTIVE_KEY);
       req.onsuccess = () => resolve((req.result as Workspace | undefined) ?? null);
       req.onerror = () => reject(req.error);
     });
     db.close();
-    if (loaded) return loaded;
+
+    if (legacy && legacy.id) {
+      return { activeWorkspaceId: legacy.id, workspaces: [legacy] };
+    }
   } catch {
     // Fall through to localStorage
   }
 
   try {
-    const raw = localStorage.getItem(LS_FALLBACK_KEY);
-    if (!raw) return null;
-    return parseWorkspaceJson(raw);
+    const rawLib = localStorage.getItem(LS_FALLBACK_KEY);
+    if (rawLib) {
+      const parsed = JSON.parse(rawLib) as WorkspaceLibrary;
+      if (parsed && Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0) {
+        return parsed;
+      }
+    }
+    const rawLegacy = localStorage.getItem(LS_LEGACY_KEY);
+    if (rawLegacy) {
+      const ws = parseWorkspaceJson(rawLegacy);
+      return { activeWorkspaceId: ws.id, workspaces: [ws] };
+    }
   } catch {
     return null;
   }
+
+  return null;
 }
 
 export function loadSettingsLocal(): LLMSettings {

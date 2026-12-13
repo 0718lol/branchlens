@@ -2,7 +2,9 @@ import { useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   FilePlus2,
+  FolderKanban,
   Plus,
   RotateCcw,
   Search,
@@ -15,10 +17,16 @@ import { useResearchStore } from '../store/useResearchStore.ts';
 interface SourceSidebarProps {
   onOpenAddSource: () => void;
   onOpenNewRoot: () => void;
+  onOpenWorkspaces: () => void;
 }
 
-export function SourceSidebar({ onOpenAddSource, onOpenNewRoot }: SourceSidebarProps) {
+export function SourceSidebar({
+  onOpenAddSource,
+  onOpenNewRoot,
+  onOpenWorkspaces,
+}: SourceSidebarProps) {
   const workspace = useResearchStore((s) => s.workspace);
+  const workspacesCount = useResearchStore((s) => s.workspaces.length);
   const activeSourceId = useResearchStore((s) => s.activeSourceId);
   const inspectSource = useResearchStore((s) => s.inspectSource);
   const removeSource = useResearchStore((s) => s.removeSource);
@@ -47,14 +55,25 @@ export function SourceSidebar({ onOpenAddSource, onOpenNewRoot }: SourceSidebarP
 
   return (
     <aside className="flex h-full w-[280px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-      {/* Workspace Summary Card */}
-      <div className="border-b border-[var(--border-subtle)] p-4">
-        <h2 className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--text-primary)]">
-          {workspace.name}
-        </h2>
-        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-          {workspace.description}
-        </p>
+      {/* Workspace Switcher & Summary Card */}
+      <div className="border-b border-[var(--border-subtle)] p-3.5">
+        <button
+          type="button"
+          onClick={onOpenWorkspaces}
+          title="Switch, rename, or create local workspaces"
+          className="group flex w-full items-start justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/55 p-2.5 text-left transition hover:border-indigo-500/60"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              <FolderKanban className="h-3 w-3" />
+              <span>Workspace ({workspacesCount})</span>
+            </div>
+            <h2 className="mt-0.5 line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)]">
+              {workspace.name}
+            </h2>
+          </div>
+          <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-[var(--text-secondary)] transition group-hover:text-indigo-500" />
+        </button>
 
         {/* Grounding Trust Meter */}
         <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/70 p-2.5">

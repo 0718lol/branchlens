@@ -6,16 +6,21 @@ import {
   GitBranch,
   Monitor,
   Moon,
+  Search,
   Settings,
   Sun,
 } from 'lucide-react';
 import { AddSourceModal } from './components/AddSourceModal.tsx';
+import { CommandPaletteModal } from './components/CommandPaletteModal.tsx';
 import { ComposerModal, type ComposerContext } from './components/ComposerModal.tsx';
 import { ExportModal } from './components/ExportModal.tsx';
+import { NodeReaderModal } from './components/NodeReaderModal.tsx';
 import { ResearchCanvas } from './components/ResearchCanvas.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { SourceInspector } from './components/SourceInspector.tsx';
 import { SourceSidebar } from './components/SourceSidebar.tsx';
+import { ToastStack } from './components/ToastStack.tsx';
+import { WorkspaceModal } from './components/WorkspaceModal.tsx';
 import { useResearchStore, type ThemePreference } from './store/useResearchStore.ts';
 
 const THEME_CYCLE: ThemePreference[] = ['system', 'dark', 'light'];
@@ -30,13 +35,25 @@ export function App() {
   const createParallelFork = useResearchStore((s) => s.createParallelFork);
   const tidyLayout = useResearchStore((s) => s.tidyLayout);
   const clearSelection = useResearchStore((s) => s.clearSelection);
+  const undo = useResearchStore((s) => s.undo);
+  const redo = useResearchStore((s) => s.redo);
+  const readerNodeId = useResearchStore((s) => s.readerNodeId);
 
   const [composerContext, setComposerContext] = useState<ComposerContext | null>(null);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
 
-  const anyModalOpen = Boolean(composerContext) || addSourceOpen || settingsOpen || exportOpen;
+  const anyModalOpen =
+    Boolean(composerContext) ||
+    addSourceOpen ||
+    settingsOpen ||
+    exportOpen ||
+    paletteOpen ||
+    workspacesOpen ||
+    Boolean(readerNodeId);
 
   useEffect(() => {
     void hydrate();
@@ -51,21 +68,40 @@ export function App() {
     }
   }, [theme]);
 
-  // Global keyboard shortcuts (ignored when typing or inside a modal)
+  // Global keyboard shortcuts (Cmd+K palette, Cmd+Z / Cmd+Shift+Z undo/redo, N/T/E/Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (anyModalOpen || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      ) {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === 'k') {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
         return;
       }
 
-      const key = e.key.toLowerCase();
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if (mod && !isTyping && !anyModalOpen) {
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          undo();
+          return;
+        }
+        if ((key === 'z' && e.shiftKey) || key === 'y') {
+          e.preventDefault();
+          redo();
+          return;
+        }
+      }
+
+      if (anyModalOpen || mod || e.altKey || isTyping) return;
+
       if (key === 'n') {
         e.preventDefault();
         setComposerContext({ kind: 'root', parentNodes: [] });
@@ -82,7 +118,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [anyModalOpen, tidyLayout, clearSelection]);
+  }, [anyModalOpen, tidyLayout, clearSelection, undo, redo]);
 
   const handleRequestBranch = useCallback(
     (parentId: string, kind: 'branch' | 'critique') => {
@@ -125,7 +161,7 @@ export function App() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Top Navigation Bar */}
-      <header className="flex h-13 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
+      <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
@@ -135,11 +171,24 @@ export function App() {
               <span className="text-sm font-bold tracking-tight text-[var(--text-primary)]">
                 BranchLens
               </span>
-              <span className="ml-2 hidden rounded-full bg-indigo-500/12 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 sm:inline-block dark:text-indigo-300">
-                Local-First Research Canvas
+              <span className="ml-2 hidden rounded-full bg-indigo-500/12 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 lg:inline-block dark:text-indigo-300">
+                Local-First Research IDE
               </span>
             </div>
           </div>
+
+          {/* Cmd+K Command Palette Trigger */}
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="hidden items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:border-indigo-500/50 hover:text-[var(--text-primary)] md:inline-flex"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span>Search nodes, sources, actions...</span>
+            <kbd className="ml-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px]">
+              ⌘K
+            </kbd>
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
@@ -150,7 +199,7 @@ export function App() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/70 px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-indigo-500/50"
           >
             <Cpu className="h-3.5 w-3.5 text-indigo-500" />
-            <span className="max-w-[170px] truncate font-mono text-[11px]">
+            <span className="max-w-[160px] truncate font-mono text-[11px]">
               {settings.mode === 'demo' ? 'Local BM25 Demo' : settings.model}
             </span>
           </button>
@@ -162,7 +211,7 @@ export function App() {
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500"
           >
             <Download className="h-3.5 w-3.5" />
-            Export Report
+            Export
           </button>
 
           <button
@@ -191,7 +240,7 @@ export function App() {
             rel="noreferrer"
             aria-label="View BranchLens on GitHub"
             title="Star BranchLens on GitHub"
-            className="hidden items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-elevated)] hover:text-[var(--text-primary)] md:inline-flex"
+            className="hidden items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-elevated)] hover:text-[var(--text-primary)] xl:inline-flex"
           >
             GitHub
             <ExternalLink className="h-3 w-3" />
@@ -204,6 +253,7 @@ export function App() {
         <SourceSidebar
           onOpenAddSource={() => setAddSourceOpen(true)}
           onOpenNewRoot={handleOpenNewRoot}
+          onOpenWorkspaces={() => setWorkspacesOpen(true)}
         />
         <ResearchCanvas
           onRequestBranch={handleRequestBranch}
@@ -228,6 +278,18 @@ export function App() {
       <AddSourceModal open={addSourceOpen} onClose={() => setAddSourceOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
+      <WorkspaceModal open={workspacesOpen} onClose={() => setWorkspacesOpen(false)} />
+      <CommandPaletteModal
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNewRoot={handleOpenNewRoot}
+        onAddSource={() => setAddSourceOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenExport={() => setExportOpen(true)}
+        onOpenWorkspaces={() => setWorkspacesOpen(true)}
+      />
+      <NodeReaderModal />
+      <ToastStack />
     </div>
   );
 }

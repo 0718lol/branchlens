@@ -1,6 +1,11 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { FileText, Globe, Loader2, Upload } from 'lucide-react';
-import { extractPdfText, fetchArxivSource } from '../core/importers.ts';
+import {
+  extractArxivId,
+  extractPdfText,
+  fetchArxivSource,
+  fetchWebArticleSource,
+} from '../core/importers.ts';
 import { useResearchStore } from '../store/useResearchStore.ts';
 import { ModalDialog } from './ModalDialog.tsx';
 
@@ -63,21 +68,35 @@ export function AddSourceModal({ open, onClose }: AddSourceModalProps) {
     }
   };
 
-  const handleArxivFetch = async () => {
-    if (!arxivInput.trim()) return;
+  const handleRemoteFetch = async () => {
+    const raw = arxivInput.trim();
+    if (!raw) return;
     setImportError(null);
     setImportNotice(null);
-    setBusyMessage('Fetching paper metadata & abstract from arXiv...');
+
+    const isArxiv = extractArxivId(raw) !== null;
+    setBusyMessage(
+      isArxiv
+        ? 'Fetching paper metadata & abstract from arXiv...'
+        : 'Fetching clean readable article text from URL...',
+    );
+
     try {
-      const paper = await fetchArxivSource(arxivInput);
-      setTitle(paper.title);
-      setAuthor(paper.author);
-      setUrl(paper.url ?? '');
-      setTagsText(paper.tags.join(', '));
-      setContent(paper.content);
-      setImportNotice(`Loaded arXiv paper: "${paper.title}"`);
+      const imported = isArxiv
+        ? await fetchArxivSource(raw)
+        : await fetchWebArticleSource(raw);
+      setTitle(imported.title);
+      setAuthor(imported.author);
+      setUrl(imported.url ?? '');
+      setTagsText(imported.tags.join(', '));
+      setContent(imported.content);
+      setImportNotice(
+        isArxiv
+          ? `Loaded arXiv paper: "${imported.title}"`
+          : `Imported web article from ${imported.author}`,
+      );
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Failed to fetch from arXiv.');
+      setImportError(err instanceof Error ? err.message : 'Failed to fetch remote source.');
     } finally {
       setBusyMessage(null);
     }
@@ -136,7 +155,7 @@ export function AddSourceModal({ open, onClose }: AddSourceModalProps) {
           </label>
         </div>
 
-        {/* arXiv Quick Importer */}
+        {/* arXiv OR Web Article Quick Importer */}
         <div className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/45 p-2">
           <Globe className="ml-1.5 h-4 w-4 shrink-0 text-sky-500" />
           <input
@@ -146,20 +165,20 @@ export function AddSourceModal({ open, onClose }: AddSourceModalProps) {
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                void handleArxivFetch();
+                void handleRemoteFetch();
               }
             }}
-            placeholder="Fetch arXiv paper by ID or URL (e.g. 2408.03314)"
-            aria-label="arXiv paper ID or URL"
+            placeholder="Paste arXiv ID (2408.03314) OR any article URL (https://...)"
+            aria-label="arXiv paper ID or webpage URL"
             className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]"
           />
           <button
             type="button"
             disabled={!arxivInput.trim() || Boolean(busyMessage)}
-            onClick={() => void handleArxivFetch()}
+            onClick={() => void handleRemoteFetch()}
             className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition hover:border-indigo-500/50 disabled:opacity-50"
           >
-            Fetch arXiv
+            Fetch URL / arXiv
           </button>
         </div>
 

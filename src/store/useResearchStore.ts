@@ -1,29 +1,42 @@
 import { create } from 'zustand';
-import { computeDagLayout, getAncestryLineage, getNextBranchPosition } from '../core/dag.ts';
+import {
+  computeDagLayout,
+  getAncestryLineage,
+  getNextBranchPosition,
+  wouldCreateCycle,
+} from '../core/dag.ts';
 import { generateResearchNode } from '../core/llmClient.ts';
 import {
+  loadLibraryLocal,
   loadSettingsLocal,
-  loadWorkspaceLocal,
+  saveLibraryLocal,
   saveSettingsLocal,
-  saveWorkspaceLocal,
 } from '../core/storage.ts';
 import type {
   ActiveCitationHighlight,
+  Citation,
   LLMSettings,
   NodeKind,
   ResearchNode,
   SourceDocument,
   Workspace,
 } from '../core/types.ts';
-import { createDemoWorkspace } from '../data/demoWorkspace.ts';
+import {
+  createAgentEvalTemplate,
+  createBlankWorkspace,
+  createDemoWorkspace,
+} from '../data/demoWorkspace.ts';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
-const abortControllers = new Map<string, AbortController>();
-
-function persistWorkspaceAsync(workspace: Workspace) {
-  void saveWorkspaceLocal(workspace);
+export interface ToastItem {
+  id: string;
+  tone: 'info' | 'success' | 'warning' | 'error';
+  message: string;
 }
+
+const MAX_HISTORY = 30;
+const abortControllers = new Map<string, AbortController>();
 
 function nextShortCode(sources: SourceDocument[]): string {
   let maxNum = 0;
@@ -46,12 +59,17 @@ function loadThemePreference(): ThemePreference {
   return 'system';
 }
 
+function cloneWorkspace(ws: Workspace): Workspace {
+  return structuredClone(ws);
+}
+
 export interface CreateBranchArgs {
   parentIds: string[];
   kind: NodeKind;
   title: string;
   prompt: string;
   modelOverride?: string;
+  pinnedCitation?: Citation;
 }
 
 export interface CreateParallelForkArgs {
@@ -74,6 +92,8 @@ export interface AddSourceArgs {
 }
 
 interface ResearchState {
+  workspaces: Workspace[];
+  activeWorkspaceId: string;
   workspace: Workspace;
   hydrated: boolean;
   settings: LLMSettings;
@@ -83,24 +103,58 @@ interface ResearchState {
   activeHighlight: ActiveCitationHighlight | null;
   inspectorOpen: boolean;
 
+  // Undo / Redo history per active workspace
+  past: Workspace[];
+  future: Workspace[];
+
+  // UI coordination (Toasts + Node Reader + Camera Focus)
+  toasts: ToastItem[];
+  readerNodeId: string | null;
+  focusNodeRequest: { nodeId: string; nonce: number } | null;
+
   hydrate: () => Promise<void>;
   setTheme: (theme: ThemePreference) => void;
   updateSettings: (partial: Partial<LLMSettings>) => void;
 
+  pushToast: (message: string, tone?: ToastItem['tone']) => void;
+  dismissToast: (id: string) => void;
+  openNodeReader: (nodeId: string | null) => void;
+  requestFocusNode: (nodeId: string) => void;
+
+  // Workspace Library Management
+  switchWorkspace: (workspaceId: string) => void;
+  createNewWorkspace: (template: 'blank' | 'memory-study' | 'agent-evals', customName?: string) => void;
+  renameActiveWorkspace: (name: string) => void;
+  duplicateActiveWorkspace: () => void;
+  deleteWorkspace: (workspaceId: string) => void;
+
+  // Undo / Redo
+  undo: () => void;
+  redo: () => void;
+
+  // Selection
   toggleNodeSelection: (nodeId: string, multi: boolean) => void;
   setSelectedNodeIds: (nodeIds: string[]) => void;
   clearSelection: () => void;
 
+  // DAG & Node Operations
   createBranchNode: (args: CreateBranchArgs) => Promise<string>;
   createParallelFork: (args: CreateParallelForkArgs) => Promise<[string, string]>;
+  regenerateNode: (
+    nodeId: string,
+    updates: { title?: string; prompt: string; modelOverride?: string },
+  ) => Promise<void>;
+  updateNodeDetails: (nodeId: string, updates: { title?: string; answer?: string }) => void;
+  connectNodes: (sourceId: string, targetId: string) => void;
+  disconnectEdge: (sourceId: string, targetId: string) => void;
   cancelGeneration: (nodeId: string) => void;
   deleteNode: (nodeId: string) => void;
   updateNodePosition: (nodeId: string, position: { x: number; y: number }) => void;
   tidyLayout: () => void;
 
+  // Sources & Provenance
   addSource: (args: AddSourceArgs) => SourceDocument;
   removeSource: (sourceId: string) => void;
-
   inspectCitation: (highlight: ActiveCitationHighlight) => void;
   inspectSource: (sourceId: string) => void;
   closeInspector: () => void;
@@ -109,32 +163,98 @@ interface ResearchState {
   importWorkspace: (workspace: Workspace) => void;
 }
 
+const INITIAL_DEMO = createDemoWorkspace();
+const INITIAL_EVALS = createAgentEvalTemplate();
+
+function syncAndPersist(
+  set: (partial: Partial<ResearchState>) => void,
+  get: () => ResearchState,
+  nextWorkspace: Workspace,
+  options: { recordUndo?: boolean } = {},
+) {
+  const curr = get();
+  const nextWorkspaces = curr.workspaces.map((ws) =>
+    ws.id === nextWorkspace.id ? nextWorkspace : ws,
+  );
+  const patch: Partial<ResearchState> = {
+    workspace: nextWorkspace,
+    workspaces: nextWorkspaces,
+  };
+  if (options.recordUndo) {
+    patch.past = [...curr.past.slice(-(MAX_HISTORY - 1)), cloneWorkspace(curr.workspace)];
+    patch.future = [];
+  }
+  set(patch);
+  void saveLibraryLocal({
+    activeWorkspaceId: nextWorkspace.id,
+    workspaces: nextWorkspaces,
+  });
+}
+
 export const useResearchStore = create<ResearchState>((set, get) => ({
-  workspace: createDemoWorkspace(),
+  workspaces: [INITIAL_DEMO, INITIAL_EVALS],
+  activeWorkspaceId: INITIAL_DEMO.id,
+  workspace: INITIAL_DEMO,
   hydrated: false,
   settings: loadSettingsLocal(),
   theme: loadThemePreference(),
   selectedNodeIds: [],
-  activeSourceId: 'src-kv-cache',
+  activeSourceId: INITIAL_DEMO.sources[0]?.id ?? null,
   activeHighlight: null,
   inspectorOpen: true,
+  past: [],
+  future: [],
+  toasts: [],
+  readerNodeId: null,
+  focusNodeRequest: null,
+
+  pushToast: (message, tone = 'info') => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, tone, message }] }));
+    setTimeout(() => {
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+    }, 3400);
+  },
+
+  dismissToast: (id) => {
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+  },
+
+  openNodeReader: (nodeId) => set({ readerNodeId: nodeId }),
+
+  requestFocusNode: (nodeId) =>
+    set({
+      selectedNodeIds: [nodeId],
+      focusNodeRequest: { nodeId, nonce: Date.now() },
+    }),
 
   hydrate: async () => {
-    const saved = await loadWorkspaceLocal();
-    if (saved && saved.nodes.length > 0) {
+    const saved = await loadLibraryLocal();
+    if (saved && saved.workspaces.length > 0) {
+      const active =
+        saved.workspaces.find((w) => w.id === saved.activeWorkspaceId) ?? saved.workspaces[0];
       set({
-        workspace: saved,
+        workspaces: saved.workspaces,
+        activeWorkspaceId: active.id,
+        workspace: active,
         hydrated: true,
-        activeSourceId: saved.sources[0]?.id ?? null,
+        activeSourceId: active.sources[0]?.id ?? null,
+        past: [],
+        future: [],
       });
     } else {
-      const demo = createDemoWorkspace();
+      const initial = [createDemoWorkspace(), createAgentEvalTemplate()];
       set({
-        workspace: demo,
+        workspaces: initial,
+        activeWorkspaceId: initial[0].id,
+        workspace: initial[0],
         hydrated: true,
-        activeSourceId: demo.sources[0]?.id ?? null,
+        activeSourceId: initial[0].sources[0]?.id ?? null,
       });
-      persistWorkspaceAsync(demo);
+      void saveLibraryLocal({
+        activeWorkspaceId: initial[0].id,
+        workspaces: initial,
+      });
     }
   },
 
@@ -151,6 +271,170 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
     const next = { ...get().settings, ...partial };
     set({ settings: next });
     saveSettingsLocal(next);
+    get().pushToast(
+      next.mode === 'demo'
+        ? 'Switched to Built-in Local BM25 Engine'
+        : `Connected to ${next.model}`,
+      'success',
+    );
+  },
+
+  switchWorkspace: (workspaceId) => {
+    const target = get().workspaces.find((w) => w.id === workspaceId);
+    if (!target || target.id === get().activeWorkspaceId) return;
+    set({
+      activeWorkspaceId: target.id,
+      workspace: target,
+      selectedNodeIds: [],
+      activeSourceId: target.sources[0]?.id ?? null,
+      activeHighlight: null,
+      readerNodeId: null,
+      past: [],
+      future: [],
+    });
+    void saveLibraryLocal({
+      activeWorkspaceId: target.id,
+      workspaces: get().workspaces,
+    });
+    get().pushToast(`Switched workspace: ${target.name}`, 'info');
+  },
+
+  createNewWorkspace: (template, customName) => {
+    const base =
+      template === 'memory-study'
+        ? { ...createDemoWorkspace(), id: `ws-${Date.now()}` }
+        : template === 'agent-evals'
+          ? { ...createAgentEvalTemplate(), id: `ws-${Date.now()}` }
+          : createBlankWorkspace(customName?.trim() || 'New Research Canvas');
+
+    if (customName?.trim()) {
+      base.name = customName.trim();
+    }
+
+    const nextWorkspaces = [base, ...get().workspaces];
+    set({
+      workspaces: nextWorkspaces,
+      activeWorkspaceId: base.id,
+      workspace: base,
+      selectedNodeIds: [],
+      activeSourceId: base.sources[0]?.id ?? null,
+      activeHighlight: null,
+      readerNodeId: null,
+      past: [],
+      future: [],
+    });
+    void saveLibraryLocal({
+      activeWorkspaceId: base.id,
+      workspaces: nextWorkspaces,
+    });
+    get().pushToast(`Created workspace "${base.name}"`, 'success');
+  },
+
+  renameActiveWorkspace: (name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const next: Workspace = {
+      ...get().workspace,
+      name: trimmed,
+      updatedAt: new Date().toISOString(),
+    };
+    syncAndPersist(set, get, next);
+  },
+
+  duplicateActiveWorkspace: () => {
+    const copy = cloneWorkspace(get().workspace);
+    copy.id = `ws-${Date.now()}`;
+    copy.name = `${copy.name} (Copy)`;
+    copy.updatedAt = new Date().toISOString();
+
+    const nextWorkspaces = [copy, ...get().workspaces];
+    set({
+      workspaces: nextWorkspaces,
+      activeWorkspaceId: copy.id,
+      workspace: copy,
+      selectedNodeIds: [],
+      past: [],
+      future: [],
+    });
+    void saveLibraryLocal({
+      activeWorkspaceId: copy.id,
+      workspaces: nextWorkspaces,
+    });
+    get().pushToast(`Duplicated as "${copy.name}"`, 'success');
+  },
+
+  deleteWorkspace: (workspaceId) => {
+    const curr = get();
+    if (curr.workspaces.length <= 1) {
+      get().pushToast('Cannot delete the only remaining workspace.', 'warning');
+      return;
+    }
+    const remaining = curr.workspaces.filter((w) => w.id !== workspaceId);
+    const nextActive =
+      curr.activeWorkspaceId === workspaceId ? remaining[0] : curr.workspace;
+
+    set({
+      workspaces: remaining,
+      activeWorkspaceId: nextActive.id,
+      workspace: nextActive,
+      selectedNodeIds: [],
+      activeSourceId: nextActive.sources[0]?.id ?? null,
+      activeHighlight: null,
+      readerNodeId: null,
+      past: [],
+      future: [],
+    });
+    void saveLibraryLocal({
+      activeWorkspaceId: nextActive.id,
+      workspaces: remaining,
+    });
+    get().pushToast('Workspace deleted.', 'info');
+  },
+
+  undo: () => {
+    const curr = get();
+    if (curr.past.length === 0) return;
+    const previous = curr.past[curr.past.length - 1];
+    const nextPast = curr.past.slice(0, -1);
+    const nextFuture = [cloneWorkspace(curr.workspace), ...curr.future.slice(0, MAX_HISTORY - 1)];
+    const nextWorkspaces = curr.workspaces.map((ws) =>
+      ws.id === previous.id ? previous : ws,
+    );
+    set({
+      workspace: previous,
+      workspaces: nextWorkspaces,
+      past: nextPast,
+      future: nextFuture,
+      selectedNodeIds: [],
+    });
+    void saveLibraryLocal({
+      activeWorkspaceId: previous.id,
+      workspaces: nextWorkspaces,
+    });
+    get().pushToast('Undid last canvas change', 'info');
+  },
+
+  redo: () => {
+    const curr = get();
+    if (curr.future.length === 0) return;
+    const nextWs = curr.future[0];
+    const nextFuture = curr.future.slice(1);
+    const nextPast = [...curr.past.slice(-(MAX_HISTORY - 1)), cloneWorkspace(curr.workspace)];
+    const nextWorkspaces = curr.workspaces.map((ws) =>
+      ws.id === nextWs.id ? nextWs : ws,
+    );
+    set({
+      workspace: nextWs,
+      workspaces: nextWorkspaces,
+      past: nextPast,
+      future: nextFuture,
+      selectedNodeIds: [],
+    });
+    void saveLibraryLocal({
+      activeWorkspaceId: nextWs.id,
+      workspaces: nextWorkspaces,
+    });
+    get().pushToast('Redid canvas change', 'info');
   },
 
   toggleNodeSelection: (nodeId, multi) => {
@@ -169,7 +453,14 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
   setSelectedNodeIds: (nodeIds) => set({ selectedNodeIds: nodeIds }),
   clearSelection: () => set({ selectedNodeIds: [] }),
 
-  createBranchNode: async ({ parentIds, kind, title, prompt, modelOverride }) => {
+  createBranchNode: async ({
+    parentIds,
+    kind,
+    title,
+    prompt,
+    modelOverride,
+    pinnedCitation,
+  }) => {
     const state = get();
     const nodeId = `node-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const position = getNextBranchPosition(parentIds, state.workspace.nodes);
@@ -185,7 +476,7 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
       prompt: prompt.trim(),
       answer: '',
       parentIds,
-      citations: [],
+      citations: pinnedCitation ? [pinnedCitation] : [],
       model:
         effectiveSettings.mode === 'demo'
           ? modelOverride?.trim()
@@ -202,14 +493,17 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
       nodes: [...state.workspace.nodes, newNode],
       updatedAt: new Date().toISOString(),
     };
-    set({ workspace: nextWorkspace, selectedNodeIds: [nodeId] });
+    syncAndPersist(set, get, nextWorkspace, { recordUndo: true });
+    set({ selectedNodeIds: [nodeId] });
 
     const controller = new AbortController();
     abortControllers.set(nodeId, controller);
 
     try {
       const result = await generateResearchNode({
-        prompt: newNode.prompt,
+        prompt: pinnedCitation
+          ? `${newNode.prompt}\n\nFocus specifically on this verbatim quote from [${pinnedCitation.label}]: "${pinnedCitation.quote}"`
+          : newNode.prompt,
         kind,
         lineage,
         sources: get().workspace.sources,
@@ -227,6 +521,19 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
         },
       });
 
+      const mergedCitations: Citation[] = pinnedCitation
+        ? [
+            pinnedCitation,
+            ...result.citations.filter(
+              (c) =>
+                !(
+                  c.sourceId === pinnedCitation.sourceId &&
+                  c.startOffset === pinnedCitation.startOffset
+                ),
+            ),
+          ]
+        : result.citations;
+
       const completedWorkspace: Workspace = {
         ...get().workspace,
         updatedAt: new Date().toISOString(),
@@ -235,7 +542,7 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
             ? {
                 ...n,
                 answer: result.answer,
-                citations: result.citations,
+                citations: mergedCitations,
                 model:
                   effectiveSettings.mode === 'demo' && modelOverride?.trim()
                     ? `${modelOverride.trim()} (demo)`
@@ -246,8 +553,7 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
             : n,
         ),
       };
-      set({ workspace: completedWorkspace });
-      persistWorkspaceAsync(completedWorkspace);
+      syncAndPersist(set, get, completedWorkspace);
     } catch (err) {
       const isAbort = err instanceof DOMException && err.name === 'AbortError';
       const message = isAbort
@@ -270,8 +576,7 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
             : n,
         ),
       };
-      set({ workspace: failedWorkspace });
-      persistWorkspaceAsync(failedWorkspace);
+      syncAndPersist(set, get, failedWorkspace);
     } finally {
       abortControllers.delete(nodeId);
     }
@@ -308,6 +613,166 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
     return [leftId, rightId];
   },
 
+  regenerateNode: async (nodeId, { title, prompt, modelOverride }) => {
+    const target = get().workspace.nodes.find((n) => n.id === nodeId);
+    if (!target) return;
+
+    const existingController = abortControllers.get(nodeId);
+    if (existingController) existingController.abort();
+
+    const effectiveSettings = modelOverride?.trim()
+      ? { ...get().settings, model: modelOverride.trim() }
+      : get().settings;
+    const lineage = getAncestryLineage(target.parentIds, get().workspace.nodes);
+
+    const streamingWorkspace: Workspace = {
+      ...get().workspace,
+      updatedAt: new Date().toISOString(),
+      nodes: get().workspace.nodes.map((n) =>
+        n.id === nodeId
+          ? {
+              ...n,
+              title: title?.trim() || n.title,
+              prompt: prompt.trim(),
+              answer: '',
+              citations: [],
+              status: 'streaming',
+              errorMessage: undefined,
+            }
+          : n,
+      ),
+    };
+    syncAndPersist(set, get, streamingWorkspace, { recordUndo: true });
+
+    const controller = new AbortController();
+    abortControllers.set(nodeId, controller);
+
+    try {
+      const result = await generateResearchNode({
+        prompt: prompt.trim(),
+        kind: target.kind,
+        lineage,
+        sources: get().workspace.sources,
+        settings: effectiveSettings,
+        signal: controller.signal,
+        onToken: (accumulatedAnswer) => {
+          set((curr) => ({
+            workspace: {
+              ...curr.workspace,
+              nodes: curr.workspace.nodes.map((n) =>
+                n.id === nodeId ? { ...n, answer: accumulatedAnswer } : n,
+              ),
+            },
+          }));
+        },
+      });
+
+      const doneWorkspace: Workspace = {
+        ...get().workspace,
+        updatedAt: new Date().toISOString(),
+        nodes: get().workspace.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                answer: result.answer,
+                citations: result.citations,
+                model: result.modelUsed,
+                status: 'idle',
+                errorMessage: undefined,
+              }
+            : n,
+        ),
+      };
+      syncAndPersist(set, get, doneWorkspace);
+      get().pushToast('Node regenerated with fresh citations', 'success');
+    } catch (err) {
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      const message = isAbort
+        ? 'Stopped by user.'
+        : err instanceof Error
+          ? err.message
+          : 'Regeneration error';
+      const failWorkspace: Workspace = {
+        ...get().workspace,
+        updatedAt: new Date().toISOString(),
+        nodes: get().workspace.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                status: isAbort ? 'idle' : 'error',
+                errorMessage: isAbort ? undefined : message,
+              }
+            : n,
+        ),
+      };
+      syncAndPersist(set, get, failWorkspace);
+    } finally {
+      abortControllers.delete(nodeId);
+    }
+  },
+
+  updateNodeDetails: (nodeId, updates) => {
+    const curr = get().workspace;
+    const next: Workspace = {
+      ...curr,
+      updatedAt: new Date().toISOString(),
+      nodes: curr.nodes.map((n) =>
+        n.id === nodeId
+          ? {
+              ...n,
+              title: updates.title !== undefined ? updates.title.trim() || n.title : n.title,
+              answer: updates.answer !== undefined ? updates.answer : n.answer,
+            }
+          : n,
+      ),
+    };
+    syncAndPersist(set, get, next, { recordUndo: true });
+    get().pushToast('Node edits saved locally', 'success');
+  },
+
+  connectNodes: (sourceId, targetId) => {
+    const curr = get().workspace;
+    const target = curr.nodes.find((n) => n.id === targetId);
+    if (!target || sourceId === targetId) return;
+    if (target.parentIds.includes(sourceId)) return;
+
+    if (wouldCreateCycle([sourceId], targetId, curr.nodes)) {
+      get().pushToast('Cannot connect: would create a cycle in the research DAG.', 'warning');
+      return;
+    }
+
+    const nextParentIds = [...target.parentIds, sourceId];
+    const next: Workspace = {
+      ...curr,
+      updatedAt: new Date().toISOString(),
+      nodes: curr.nodes.map((n) =>
+        n.id === targetId
+          ? {
+              ...n,
+              parentIds: nextParentIds,
+              kind: nextParentIds.length >= 2 ? 'synthesis' : n.kind,
+            }
+          : n,
+      ),
+    };
+    syncAndPersist(set, get, next, { recordUndo: true });
+    get().pushToast('Connected branch edge in DAG', 'success');
+  },
+
+  disconnectEdge: (sourceId, targetId) => {
+    const curr = get().workspace;
+    const next: Workspace = {
+      ...curr,
+      updatedAt: new Date().toISOString(),
+      nodes: curr.nodes.map((n) =>
+        n.id === targetId
+          ? { ...n, parentIds: n.parentIds.filter((pid) => pid !== sourceId) }
+          : n,
+      ),
+    };
+    syncAndPersist(set, get, next, { recordUndo: true });
+  },
+
   cancelGeneration: (nodeId) => {
     const controller = abortControllers.get(nodeId);
     if (controller) {
@@ -336,12 +801,13 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
       nodes: filteredNodes,
       updatedAt: new Date().toISOString(),
     };
+    syncAndPersist(set, get, next, { recordUndo: true });
     set((s) => ({
-      workspace: next,
       selectedNodeIds: s.selectedNodeIds.filter((id) => id !== nodeId),
+      readerNodeId: s.readerNodeId === nodeId ? null : s.readerNodeId,
       activeHighlight: s.activeHighlight?.fromNodeId === nodeId ? null : s.activeHighlight,
     }));
-    persistWorkspaceAsync(next);
+    get().pushToast('Node removed (Cmd+Z to undo)', 'info');
   },
 
   updateNodePosition: (nodeId, position) => {
@@ -350,8 +816,7 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
       ...curr,
       nodes: curr.nodes.map((n) => (n.id === nodeId ? { ...n, position } : n)),
     };
-    set({ workspace: next });
-    persistWorkspaceAsync(next);
+    syncAndPersist(set, get, next);
   },
 
   tidyLayout: () => {
@@ -361,8 +826,8 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
       nodes: computeDagLayout(curr.nodes),
       updatedAt: new Date().toISOString(),
     };
-    set({ workspace: next });
-    persistWorkspaceAsync(next);
+    syncAndPersist(set, get, next, { recordUndo: true });
+    get().pushToast('Applied layered DAG layout', 'info');
   },
 
   addSource: ({ title, author, url, tags, content }) => {
@@ -382,13 +847,13 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
       sources: [...curr.sources, newSource],
       updatedAt: new Date().toISOString(),
     };
+    syncAndPersist(set, get, next, { recordUndo: true });
     set({
-      workspace: next,
       activeSourceId: newSource.id,
       activeHighlight: null,
       inspectorOpen: true,
     });
-    persistWorkspaceAsync(next);
+    get().pushToast(`Added source [${newSource.shortCode}] ${newSource.title}`, 'success');
     return newSource;
   },
 
@@ -400,13 +865,12 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
       sources: remaining,
       updatedAt: new Date().toISOString(),
     };
+    syncAndPersist(set, get, next, { recordUndo: true });
     set((s) => ({
-      workspace: next,
       activeSourceId:
         s.activeSourceId === sourceId ? (remaining[0]?.id ?? null) : s.activeSourceId,
       activeHighlight: s.activeHighlight?.sourceId === sourceId ? null : s.activeHighlight,
     }));
-    persistWorkspaceAsync(next);
   },
 
   inspectCitation: (highlight) => {
@@ -433,14 +897,25 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
     }
     abortControllers.clear();
     const demo = createDemoWorkspace();
+    const existing = get().workspaces.filter((w) => w.id !== demo.id);
+    const nextWorkspaces = [demo, ...existing];
     set({
+      workspaces: nextWorkspaces,
+      activeWorkspaceId: demo.id,
       workspace: demo,
       selectedNodeIds: [],
       activeSourceId: demo.sources[0]?.id ?? null,
       activeHighlight: null,
       inspectorOpen: true,
+      readerNodeId: null,
+      past: [],
+      future: [],
     });
-    persistWorkspaceAsync(demo);
+    void saveLibraryLocal({
+      activeWorkspaceId: demo.id,
+      workspaces: nextWorkspaces,
+    });
+    get().pushToast('Demo workspace restored', 'info');
   },
 
   importWorkspace: (workspace) => {
@@ -448,13 +923,29 @@ export const useResearchStore = create<ResearchState>((set, get) => ({
       controller.abort();
     }
     abortControllers.clear();
+    const imported: Workspace = {
+      ...workspace,
+      id: get().workspaces.some((w) => w.id === workspace.id)
+        ? `${workspace.id}-${Date.now()}`
+        : workspace.id,
+    };
+    const nextWorkspaces = [imported, ...get().workspaces];
     set({
-      workspace,
+      workspaces: nextWorkspaces,
+      activeWorkspaceId: imported.id,
+      workspace: imported,
       selectedNodeIds: [],
-      activeSourceId: workspace.sources[0]?.id ?? null,
+      activeSourceId: imported.sources[0]?.id ?? null,
       activeHighlight: null,
       inspectorOpen: true,
+      readerNodeId: null,
+      past: [],
+      future: [],
     });
-    persistWorkspaceAsync(workspace);
+    void saveLibraryLocal({
+      activeWorkspaceId: imported.id,
+      workspaces: nextWorkspaces,
+    });
+    get().pushToast(`Imported workspace "${imported.name}"`, 'success');
   },
 }));
